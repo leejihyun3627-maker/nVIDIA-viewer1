@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>NV2 Production Viewer</title>
+
+<style>
+
+body{
+    font-family:Segoe UI,Arial,sans-serif;
+    background:#f4f6f8;
+    margin:20px;
+}
+
+h1{
+    color:#0078d4;
+}
+
+.card{
+    background:white;
+    padding:15px;
+    border-radius:10px;
+    box-shadow:0 2px 8px rgba(0,0,0,0.1);
+    margin-bottom:15px;
+}
+
+.search-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:10px;
+}
+
+input{
+    padding:10px;
+    border:1px solid #ccc;
+    border-radius:5px;
+}
+
+button{
+    padding:10px 15px;
+    border:none;
+    border-radius:5px;
+    cursor:pointer;
+    color:white;
+}
+
+.btn-search{
+    background:#0078d4;
+}
+
+.btn-reset{
+    background:#666;
+}
+
+.btn-clear{
+    background:#d83b01;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    background:white;
+    font-size:12px;
+}
+
+th{
+    background:#0078d4;
+    color:white;
+    padding:8px;
+    position:sticky;
+    top:0;
+}
+
+td{
+    border:1px solid #ddd;
+    padding:6px;
+}
+
+tr:nth-child(even){
+    background:#f7f7f7;
+}
+
+.count{
+    margin:10px 0;
+    font-weight:bold;
+}
+
+.bridgeResult{
+    margin-top:15px;
+}
+
+.bridgeResult table{
+    margin-top:10px;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>NV2 Production Viewer</h1>
+
+<div class="card">
+
+<input type="file"
+       id="csvFile"
+       accept=".csv"
+       multiple>
+
+<button onclick="uploadCSV()" class="btn-search">
+CSV 업로드
+</button>
+
+<button onclick="clearStorage()" class="btn-clear">
+전체 데이터 삭제
+</button>
+
+</div>
+
+<div class="card">
+
+<div class="search-grid">
+
+<input id="targetDevice"
+placeholder="Target Device (Build-As Part)">
+
+<input id="poNumber"
+placeholder="Production Order Number">
+
+<input id="newBatch"
+placeholder="New Build-As Batch">
+
+<input id="bridgeBatch"
+placeholder="Bridge Batch">
+
+</div>
+
+<br>
+
+<button onclick="searchData()" class="btn-search">
+검색
+</button>
+
+<button onclick="resetFilter()" class="btn-reset">
+초기화
+</button>
+
+</div>
+
+<div class="count" id="count"></div>
+
+<div class="bridgeResult" id="bridgeArea"></div>
+
+<div style="overflow:auto">
+
+<table>
+
+<thead>
+
+<tr>
+
+<th>Start Date</th>
+<th>Release Date</th>
+<th>Production Order</th>
+<th>Qty</th>
+<th>Target Device</th>
+<th>Old Batch</th>
+<th>New Batch</th>
+<th>Ship To</th>
+<th>Substrate</th>
+<th>Bridge PN</th>
+<th>Bridge Batches</th>
+<th>Bridge Qty</th>
+<th>Lot Priority</th>
+<th>Die Revision</th>
+<th>Instruction 2</th>
+
+</tr>
+
+</thead>
+
+<tbody id="tbody"></tbody>
+
+</table>
+
+</div>
+
+<script>
+
+let allData =
+JSON.parse(
+localStorage.getItem("NV2_DATA") || "[]"
+);
+
+function saveData(){
+
+localStorage.setItem(
+"NV2_DATA",
+JSON.stringify(allData)
+);
+
+}
+
+function parseDate(dateStr){
+
+if(!dateStr) return new Date(2999,0,1);
+
+const p=dateStr.split("/");
+
+return new Date(
+p[2],
+p[0]-1,
+p[1]
+);
+
+}
+
+function sortData(){
+
+allData.sort((a,b)=>{
+
+return parseDate(a.startDate)
+-
+parseDate(b.startDate);
+
+});
+
+}
+
+function renderTable(data){
+
+const tbody =
+document.getElementById("tbody");
+
+tbody.innerHTML="";
+
+document.getElementById("count")
+.innerText =
+"조회건수 : "
++ data.length;
+
+data.forEach(row=>{
+
+tbody.innerHTML += `
+
+<tr>
+
+<td>${row.startDate || ""}</td>
+<td>${row.releaseDate || ""}</td>
+<td>${row.productionOrder || ""}</td>
+<td>${row.quantity || ""}</td>
+<td>${row.targetDevice || ""}</td>
+<td>${row.oldBatch || ""}</td>
+<td>${row.newBatch || ""}</td>
+<td>${row.shipTo || ""}</td>
+<td>${row.substrate || ""}</td>
+<td>${row.bridgePn || ""}</td>
+<td>${row.bridgeBatches || ""}</td>
+<td>${row.bridgeQty || ""}</td>
+<td>${row.lotPriority || ""}</td>
+<td>${row.dieRevision || ""}</td>
+<td>${row.instruction2 || ""}</td>
+
+</tr>
+
+`;
+
+});
+
+}
+
+function uploadCSV(){
+
+const files =
+document.getElementById("csvFile")
+.files;
+
+if(files.length===0){
+alert("CSV 선택");
+return;
+}
+
+Array.from(files).forEach(file=>{
+
+const reader = new FileReader();
+
+reader.onload = function(e){
+
+const text=e.target.result;
+
+parseCSV(text);
+
+saveData();
+
+sortData();
+
+renderTable(allData);
+
+};
+
+reader.readAsText(file);
+
+});
+
+}
+
+function parseCSV(csv){
+
+const rows =
+csv.trim().split(/\r?\n/);
+
+for(let i=1;i<rows.length;i++){
+
+const cols =
+rows[i]
+.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g);
+
+if(!cols || cols.length < 75)
+continue;
+
+const po =
+(cols[1]||"")
+.trim();
+
+const exists =
+allData.some(
+x=>x.productionOrder===po
+);
+
+if(exists)
+continue;
+
+allData.push({
+
+releaseDate: cols[0]?.trim(),
+productionOrder: po,
+quantity: cols[2]?.trim(),
+targetDevice: cols[4]?.trim(),
+oldBatch: cols[6]?.trim(),
+newBatch: cols[7]?.trim(),
+shipTo: cols[13]?.trim(),
+substrate: cols[25]?.trim(),
+bridgePn: cols[32]?.trim(),
+bridgeBatches: cols[33]?.trim(),
+bridgeQty: cols[34]?.trim(),
+lotPriority: cols[41]?.trim(),
+startDate: cols[46]?.trim(),
+dieRevision: cols[53]?.trim(),
+instruction2: cols[74]?.trim()
+
+});
+
+}
+
+}
+
+function extractBridgeTokens(str){
+
+if(!str)
+return [];
+
+let tokens=[];
+
+str.split("#").forEach(part=>{
+
+if(part.includes("~")){
+
+part.split("~").forEach(v=>{
+
+tokens.push(v.trim());
+
+});
+
+}else{
+
+tokens.push(part.trim());
+
+}
+
+});
+
+return tokens;
+
+}
+
+function searchData(){
+
+const target =
+document.getElementById("targetDevice")
+.value
+.toLowerCase();
+
+const po =
+document.getElementById("poNumber")
+.value
+.toLowerCase();
+
+const batch =
+document.getElementById("newBatch")
+.value
+.toLowerCase();
+
+const bridge =
+document.getElementById("bridgeBatch")
+.value
+.toLowerCase();
+
+let result =
+allData.filter(row=>{
+
+let bridgeMatch=true;
+
+if(bridge){
+
+const tokens=
+extractBridgeTokens(
+row.bridgeBatches
+);
+
+bridgeMatch =
+tokens.some(t=>
+t.toLowerCase()
+.includes(bridge)
+);
+
+}
+
+return row.targetDevice
+.toLowerCase()
+.includes(target)
+
+&&
+
+row.productionOrder
+.toLowerCase()
+.includes(po)
+
+&&
+
+row.newBatch
+.toLowerCase()
+.includes(batch)
+
+&&
+
+bridgeMatch;
+
+});
+
+renderTable(result);
+
+renderBridgeSummary(
+bridge,
+result
+);
+
+}
+
+function renderBridgeSummary(
+keyword,
+rows
+){
+
+const area=
+document
+.getElementById("bridgeArea");
+
+if(!keyword){
+
+area.innerHTML="";
+return;
+
+}
+
+let html=`
+
+<div class="card">
+
+<h3>
+Bridge Batch Search Result
+</h3>
+
+<table>
+
+<tr>
+<th>Production Order</th>
+<th>Target Device</th>
+<th>New Build-As Batch</th>
+<th>Bridge Batch</th>
+</tr>
+
+`;
+
+rows.forEach(r=>{
+
+html += `
+
+<tr>
+
+<td>${r.productionOrder}</td>
+<td>${r.targetDevice}</td>
+<td>${r.newBatch}</td>
+<td>${r.bridgeBatches}</td>
+
+</tr>
+
+`;
+
+});
+
+html += "</table></div>";
+
+area.innerHTML = html;
+
+}
+
+function resetFilter(){
+
+document.getElementById(
+"targetDevice"
+).value="";
+
+document.getElementById(
+"poNumber"
+).value="";
+
+document.getElementById(
+"newBatch"
+).value="";
+
+document.getElementById(
+"bridgeBatch"
+).value="";
+
+document.getElementById(
+"bridgeArea"
+).innerHTML="";
+
+renderTable(allData);
+
+}
+
+function clearStorage(){
+
+if(
+confirm(
+"저장된 모든 데이터를 삭제할까요?"
+)
+){
+
+allData=[];
+
+saveData();
+
+renderTable([]);
+
+}
+
+}
+
+sortData();
+renderTable(allData);
+
+</script>
+
+</body>
+</html>
